@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: nagrik-map-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: nagrik-uploads
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_USERNAME
+        value: ward_admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ENABLE_YOLO
+        value: "false"
+      - key: YOLO_MODEL_PATH
+        value: yolov8n.pt
+      - key: ENABLE_CAMERA_MODULE
+        value: "false"

@@ -1,0 +1,4 @@
+# Optional heavy AI packages for local YOLO / RTSP camera processing.
+# Kept separate from requirements.txt so Render free tier (512 MB RAM) deploys cleanly.
+opencv-python-headless>=4.10.0
+ultralytics>=8.3.0

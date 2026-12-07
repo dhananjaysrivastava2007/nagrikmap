@@ -1,0 +1,22 @@
+# Python & Backend
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+*.pyc
+backend/.env
+backend/nagrik.db
+backend/instance/
+backend/yolov8n.pt
+
+# Keep seeded demo images, ignore runtime uploads if needed
+backend/uploads/issue_*
+backend/uploads/resolved_*
+
+# Node & Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+.DS_Store
+Thumbs.db
