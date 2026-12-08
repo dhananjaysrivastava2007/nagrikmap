@@ -1,23 +1,24 @@
 # Nagrik Map — Judge Pitch & Q&A Cheat-Sheet
 
-## 30-Second Opening Hook
-> "In tier-2 and tier-3 cities like Lucknow, municipal grievance apps fail for two reasons: citizens have to type English forms, and 50 people report the same pothole with zero SLA accountability. **Nagrik Map** fixes both. Citizens speak in Hindi or snap a photo; AI classifies, auto-routes to the exact department, merges duplicate complaints within 50 metres into one priority hotspot, enforces urgency-based SLA timers, and ranks every ward publicly."
+## 30-Second Opening Hook (Track: Spatial Web & Smart Civic Infrastructure)
+> "Our track asks for **GIS dashboards, urban waste routing, and citizen grievance telemetry** for tier-2/tier-3 smart cities. **Nagrik Map** combines all three into one closed-loop municipal system for Lucknow: citizens report via Hindi voice or photo, AI classifies and merges duplicates within 50 metres, SLA timers enforce accountability, and municipal officers get a GIS heatmap plus a **Shortest Dispatch Route Optimizer** for waste trucks and field crews."
 
 ---
 
 ## 2-Minute Live Demo Flow
-1. **Live Map + Heatmap (`/`):**
-   - Show 30 live Lucknow ward pins stored in **Supabase Postgres** (Red = Pending, Amber = In Progress, Green = Solved, dark-red border = SLA Escalated).
+1. **GIS Dashboard & Heatmap (`/`):**
+   - Show 30+ live Lucknow ward pins stored in **Supabase Postgres** (Red = Pending, Amber = In Progress, Green = Solved, dark-red border = SLA Escalated).
    - Toggle **Heatmap** (`leaflet.heat`) to highlight high-severity clusters.
    - Click an `ESCALATED` pin to show evidence photo, department, and overdue SLA countdown.
-2. **Hindi Voice + Photo Detection (`Report Issue`):**
+2. **Citizen Grievance Telemetry — Hindi Voice + Photo Detection (`Report Issue`):**
    - Toggle UI to **हिं** (Hindi) for bilingual accessibility.
-   - Upload a road/waste photo → YOLO (`ultralytics`) suggests issue category + confidence.
+   - Upload a road/waste photo → YOLO / visual detector suggests issue category + confidence.
    - Speak or paste Hindi (*"गोमती नगर में मुख्य सड़क पर गहरा गड्ढा है"*) → click **Auto-Fill with AI** → extracts `category`, `urgency (24h SLA)`, and English summary.
 3. **50m Duplicate Merge:**
    - Submit near an existing open pin (within 50m) → shows *"Merged into existing ticket LKO-XXXX"* and increments upvote priority instead of flooding the officer queue.
-4. **Separate Officer Console (`/admin`) + CCTV AI:**
-   - Open `http://localhost:5173/admin` (login `ward_admin` / `lucknow@2026`).
+4. **Officer Control Room (`/admin`) — Urban Waste Routing + CCTV AI:**
+   - Open `/admin` (login `ward_admin` / `lucknow@2026`).
+   - Filter by `Sanitation` (or `All`) and click **Optimize Shortest Route** → draws the shortest road-following TSP route (`#1 → #2 → #3...`) from the ward depot with `% shorter` distance savings and a 1-click **Open in Google Maps** link for the waste truck / field crew.
    - Click **Run CCTV Frame Scan** on `CAM-CN-07` → demonstrates proactive Camera AI detection posting directly into the same deduplication pipeline.
    - Update a ticket to **Solved** with a resolution note/photo → switch back to **My Reports** to show the citizen notification and Before/After photo comparison.
 5. **Public Ward Accountability (`Transparency`):**

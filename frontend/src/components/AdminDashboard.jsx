@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { Lock, LogOut, AlertTriangle, Upload, Video } from "lucide-react";
+import { Lock, LogOut, AlertTriangle, Upload, Video, Route, ExternalLink, X } from "lucide-react";
 import {
   adminLogin,
   adminUpdateComplaint,
@@ -11,6 +11,11 @@ import {
 } from "../api";
 import { CATEGORIES, DEPARTMENTS, LUCKNOW_CENTER, LUCKNOW_WARDS, STATUS_COLORS } from "../constants";
 import { TEXT, catLabel, statusLabel } from "../i18n";
+import {
+  buildGoogleMapsDirUrl,
+  fetchRoadRouteGeometry,
+  optimizeDispatchRoute,
+} from "../utils/routeOptimizer";
 
 if (typeof window !== "undefined") {
   window.L = L;
@@ -42,9 +47,15 @@ export default function AdminDashboard({ lang, complaints, onUpdated, onSelectCo
   const [scanningCam, setScanningCam] = useState(false);
   const [camResult, setCamResult] = useState(null);
 
+  const [depotWard, setDepotWard] = useState("Hazratganj");
+  const [prioritizeEsc, setPrioritizeEsc] = useState(true);
+  const [routePlan, setRoutePlan] = useState(null);
+  const [routingBusy, setRoutingBusy] = useState(false);
+
   const heatMapElRef = useRef(null);
   const heatMapRef = useRef(null);
   const heatLayerRef = useRef(null);
+  const routeLayerRef = useRef(null);
 
   async function loadStats() {
     try {
@@ -73,14 +84,62 @@ export default function AdminDashboard({ lang, complaints, onUpdated, onSelectCo
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap",
     }).addTo(map);
+    routeLayerRef.current = L.layerGroup().addTo(map);
     heatMapRef.current = map;
 
     return () => {
       map.remove();
       heatMapRef.current = null;
       heatLayerRef.current = null;
+      routeLayerRef.current = null;
     };
   }, [token]);
+
+  useEffect(() => {
+    const map = heatMapRef.current;
+    const layer = routeLayerRef.current;
+    if (!map || !layer) return;
+
+    layer.clearLayers();
+    if (!routePlan || !routePlan.stops?.length) return;
+
+    const depotIcon = L.divIcon({
+      className: "",
+      html: `<div style="background:#13294B;color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);white-space:nowrap;">DEPOT</div>`,
+      iconSize: [46, 20],
+      iconAnchor: [23, 10],
+    });
+    L.marker([routePlan.depot.lat, routePlan.depot.lng], { icon: depotIcon }).addTo(layer);
+
+    const coords =
+      routePlan.roadCoords?.length > 1
+        ? routePlan.roadCoords
+        : [[routePlan.depot.lat, routePlan.depot.lng], ...routePlan.stops.map((s) => [s.lat, s.lng])];
+
+    const poly = L.polyline(coords, {
+      color: "#13294B",
+      weight: 4,
+      opacity: 0.9,
+      dashArray: routePlan.roadCoords?.length > 1 ? null : "6 6",
+    }).addTo(layer);
+
+    routePlan.stops.forEach((s) => {
+      const stopIcon = L.divIcon({
+        className: "",
+        html: `<div style="width:22px;height:22px;border-radius:9999px;background:${
+          s.is_escalated ? "#B91C1C" : "#C2410C"
+        };color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);">${s.stopNumber}</div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11],
+      });
+      const marker = L.marker([s.lat, s.lng], { icon: stopIcon });
+      marker.bindTooltip(`#${s.stopNumber} · ${s.ticket_code} (${s.ward})`);
+      marker.on("click", () => onSelectComplaint(s));
+      marker.addTo(layer);
+    });
+
+    map.fitBounds(poly.getBounds(), { padding: [28, 28] });
+  }, [routePlan, onSelectComplaint]);
 
   useEffect(() => {
     const map = heatMapRef.current;
@@ -154,6 +213,36 @@ export default function AdminDashboard({ lang, complaints, onUpdated, onSelectCo
     } finally {
       setScanningCam(false);
     }
+  }
+
+  async function handleOptimizeRoute() {
+    const depot = LUCKNOW_WARDS.find((w) => w.name === depotWard) || {
+      name: "Hazratganj",
+      lat: LUCKNOW_CENTER[0],
+      lng: LUCKNOW_CENTER[1],
+    };
+    const tsp = optimizeDispatchRoute(depot, filtered, {
+      prioritizeEscalated: prioritizeEsc,
+    });
+    if (!tsp.stops.length) {
+      setRoutePlan({ depot, stops: [], totalKm: 0, unoptimizedKm: 0, savedPct: 0, mode: "empty" });
+      return;
+    }
+
+    setRoutingBusy(true);
+    setRoutePlan({ ...tsp, depot, mode: "haversine-tsp", roadCoords: null, durationMin: null });
+    const road = await fetchRoadRouteGeometry(depot, tsp.stops);
+    if (road) {
+      setRoutePlan({
+        ...tsp,
+        depot,
+        totalKm: road.distanceKm,
+        durationMin: road.durationMin,
+        roadCoords: road.coordinates,
+        mode: road.mode,
+      });
+    }
+    setRoutingBusy(false);
   }
 
   if (!token) {
@@ -269,15 +358,122 @@ export default function AdminDashboard({ lang, complaints, onUpdated, onSelectCo
         </div>
       </div>
 
-      {/* Ward Heatmap */}
+      {/* Ward Heatmap + Dispatch Shortest Route */}
       <div className="bg-white border border-civic-border rounded-lg overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-civic-border flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-            Ward-wise Grievance Density Heatmap
-          </h2>
-          <span className="text-[11px] text-slate-500">Weighted by SLA breach &amp; upvotes</span>
+        <div className="px-4 py-2.5 border-b border-civic-border flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              Ward Density Heatmap &amp; Shortest Dispatch Route
+            </h2>
+            <span className="text-[11px] text-slate-500">
+              Optimizes waste/field crew stops across filtered open grievances
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={depotWard}
+              onChange={(e) => setDepotWard(e.target.value)}
+              className="px-2 py-1 text-xs border border-civic-border rounded-md bg-white"
+              title="Starting Depot"
+            >
+              {LUCKNOW_WARDS.map((w) => (
+                <option key={w.name} value={w.name}>
+                  Start: {w.name}
+                </option>
+              ))}
+            </select>
+
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none px-2 py-1 rounded border border-civic-border bg-slate-50">
+              <input
+                type="checkbox"
+                checked={prioritizeEsc}
+                onChange={(e) => setPrioritizeEsc(e.target.checked)}
+              />
+              <span>Escalated First</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={handleOptimizeRoute}
+              disabled={routingBusy}
+              className="px-3 py-1.5 rounded-md bg-civic-navy text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60 inline-flex items-center gap-1.5"
+            >
+              <Route className="w-3.5 h-3.5" />
+              <span>{routingBusy ? "Routing..." : "Optimize Shortest Route"}</span>
+            </button>
+
+            {routePlan && (
+              <button
+                type="button"
+                onClick={() => setRoutePlan(null)}
+                className="p-1.5 rounded-md border border-civic-border text-slate-500 hover:bg-slate-100"
+                title="Clear route"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
-        <div ref={heatMapElRef} className="w-full h-64" />
+        <div ref={heatMapElRef} className="w-full h-72" />
+
+        {routePlan && (
+          <div className="p-3 border-t border-civic-border bg-slate-50 space-y-2 text-xs">
+            {routePlan.stops.length === 0 ? (
+              <div className="text-slate-600">
+                No open (pending / in progress) complaints match the current filters to route.
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-bold text-civic-navy">
+                      Optimized Route: {routePlan.stops.length} stops · {routePlan.totalKm} km
+                      {routePlan.durationMin ? ` (~${routePlan.durationMin} min drive)` : ""}
+                    </span>
+                    {routePlan.savedPct > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                        {routePlan.savedPct}% shorter vs unoptimized order
+                      </span>
+                    )}
+                    <span className="text-[11px] text-slate-500">
+                      ({routePlan.mode === "osrm-roads" ? "Road-network route" : "Haversine TSP"})
+                    </span>
+                  </div>
+
+                  <a
+                    href={buildGoogleMapsDirUrl(routePlan.depot, routePlan.stops)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1 rounded-md border border-civic-navy text-civic-navy font-semibold hover:bg-civic-navy hover:text-white inline-flex items-center gap-1 transition-colors"
+                  >
+                    <span>Open in Google Maps</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {routePlan.stops.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => onSelectComplaint(s)}
+                      className={`px-2 py-1 rounded border text-[11px] font-medium inline-flex items-center gap-1 hover:border-civic-navy ${
+                        s.is_escalated
+                          ? "bg-red-50 border-red-200 text-red-800"
+                          : "bg-white border-civic-border text-slate-700"
+                      }`}
+                    >
+                      <span className="font-bold text-civic-navy">#{s.stopNumber}</span>
+                      <span className="font-mono">{s.ticket_code}</span>
+                      <span className="text-slate-500">({s.ward} · {s.legKm}km)</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Optional Municipal CCTV AI Monitor */}
